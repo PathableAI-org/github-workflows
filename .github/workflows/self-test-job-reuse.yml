@@ -1,8 +1,8 @@
 # Self-test for the reuse-decide and reuse-record actions. Not reusable: it runs on this repository's own pull requests.
 #
 # `seed` jobs record a passing result for the content a scenario edits, `seed-failed` records one and then fails, and
-# `check` jobs make the later commits and assert what reuse-decide says. Job keys include the run id and attempt, so
-# records from other runs never match.
+# `check` jobs make the later commits and assert what reuse-decide says. Job keys include the run id, so records from
+# other runs never match.
 name: Self-test job reuse
 
 on:
@@ -18,7 +18,8 @@ permissions:
   actions: read
 
 env:
-  KEY_PREFIX: st-${{ github.run_id }}-${{ github.run_attempt }}
+  # The run id alone keeps other runs' records out; leaving out the attempt lets "Re-run failed jobs" reuse the seeds.
+  KEY_PREFIX: st-${{ github.run_id }}
 
 jobs:
   seed:
@@ -126,6 +127,7 @@ jobs:
             commands: '{"comment": "bash test/job-reuse/strip-comments.sh"}'
           - scenario: edit
             verdict: run
+            seeded: true
             reason: changed
           - scenario: failed
             verdict: run

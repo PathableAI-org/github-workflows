@@ -62,6 +62,8 @@ runs:
         filters: ${{ inputs.filters }}
         base: ${{ inputs.base }}
         token: ${{ inputs.paths-filter-token }}
+        # A `!glob` excludes from the filter's other globs, the same selection the fingerprint's git pathspecs make.
+        predicate-quantifier: some-with-excludes
     - id: decide
       shell: bash
       env:
@@ -69,7 +71,7 @@ runs:
         FILTERS: ${{ inputs.filters }}
         FINGERPRINT_COMMANDS: ${{ inputs.fingerprint-commands }}
         FORCE: ${{ inputs.force }}
-        GH_TOKEN: ${{ inputs.token }}
+        LOOKUP_TOKEN: ${{ inputs.token }}
         PF_OUTCOME: ${{ steps.pf.outcome }}
         PF_CHANGES: ${{ steps.pf.outputs.changes }}
         ACTION_PATH: ${{ github.action_path }}

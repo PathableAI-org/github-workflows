@@ -23,6 +23,15 @@ Every detection or lookup failure (no checkout, API error, unreadable data) lead
 A misconfiguration fails the step with an error: a bad `job-key`, a change-type predicate or unsupported glob in
 `filters`, a `fingerprint-commands` name that is not a filter, or persisted checkout credentials.
 
+`unchanged` means "no change since `base`". On a `push` event paths-filter's default base is the previous push, so a
+job that failed on one push would be skipped as `unchanged` on the next push that leaves its filter alone. Wire
+`force` to the events that must always run (for example pushes to the default branch), or pass a `base` that makes
+`unchanged` mean what the job needs.
+
+paths-filter runs with `predicate-quantifier: some-with-excludes`, so a `!glob` removes files from the filter's other
+globs, the same selection the fingerprint makes. Braces and extglobs are refused because git pathspecs cannot match
+them the same way; a filter must list each glob instead.
+
 ### The fingerprint
 
 A SHA-256 over the scheme version (`1`), the job key, the filter name, the filter's definition and either the output of
@@ -35,7 +44,7 @@ version, the key or the filter definition changes every fingerprint.
 
 An artifact named `reuse-<job-key>-<fingerprint>` holding `reuse-record.json` (scheme, job key, fingerprint, check run
 id, run id and attempt, workflow path, commit). A record is accepted only when all hold: the artifact is unexpired and
-came from this repository (never a fork); its scheme, job key and fingerprint equal the current ones; its run is in
+came from this repository (never a fork); the record names the run that uploaded it; its scheme, job key and fingerprint equal the current ones; its run is in
 this repository and has this run's workflow path; and its job completed with conclusion `success`.
 
 ## Usage

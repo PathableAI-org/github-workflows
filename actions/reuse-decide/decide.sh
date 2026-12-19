@@ -2,7 +2,7 @@
 # Decide, for each filter, whether its job has to run or can reuse an earlier passing result.
 # Configuration mistakes fail loudly; every detection or lookup failure degrades to "run".
 #
-# Env (set by action.yml): JOB_KEY, FILTERS, FINGERPRINT_COMMANDS, FORCE, GH_TOKEN, PF_OUTCOME, PF_CHANGES,
+# Env (set by action.yml): JOB_KEY, FILTERS, FINGERPRINT_COMMANDS, FORCE, LOOKUP_TOKEN, PF_OUTCOME, PF_CHANGES,
 # ACTION_PATH, SCHEME. The runner supplies GITHUB_OUTPUT, GITHUB_STEP_SUMMARY and the GITHUB_* context.
 set -euo pipefail
 
@@ -12,6 +12,9 @@ fail() {
 }
 
 : "${SCHEME:?}" "${ACTION_PATH:?}"
+# Only lookup.sh gets the token: fingerprint commands run repository code and must never see it.
+lookup_token=${LOOKUP_TOKEN:-}
+unset LOOKUP_TOKEN GH_TOKEN GITHUB_TOKEN
 job_key=${JOB_KEY:-}
 [[ $job_key =~ ^[A-Za-z0-9._-]+$ ]] || fail "job-key '$job_key' must match [A-Za-z0-9._-]+"
 
@@ -98,7 +101,7 @@ for f in "${names[@]}"; do
   elif ! jq -e --arg f "$f" 'index($f) != null' <<<"$PF_CHANGES" >/dev/null; then
     run=false
     reason=unchanged
-  elif url=$("$ACTION_PATH/lookup.sh" "$job_key" "$fp" "$SCHEME") && [ -n "$url" ]; then
+  elif url=$(GH_TOKEN="$lookup_token" "$ACTION_PATH/lookup.sh" "$job_key" "$fp" "$SCHEME") && [ -n "$url" ]; then
     run=false
     reason=reused
   else
