@@ -20,7 +20,7 @@ For each filter, in this order:
 5. Otherwise: run, reason `changed`.
 
 Every detection or lookup failure (no checkout, API error, unreadable data) leads to the job running, never to a skip.
-A misconfiguration fails the step with an error: a bad `job-key`, a change-type predicate or unsupported glob in
+A misconfiguration fails the step with an error: a bad `job-key`, a change-type predicate, a filter of negations only or an unsupported glob in
 `filters`, a `fingerprint-commands` name that is not a filter, or persisted checkout credentials.
 
 `unchanged` means "no change since `base`". On a `push` event paths-filter's default base is the previous push, so a
@@ -29,7 +29,8 @@ job that failed on one push would be skipped as `unchanged` on the next push tha
 `unchanged` mean what the job needs.
 
 paths-filter runs with `predicate-quantifier: some-with-excludes`, so a `!glob` removes files from the filter's other
-globs, the same selection the fingerprint makes. Braces and extglobs are refused because git pathspecs cannot match
+globs, the same selection the fingerprint makes. A filter needs at least one glob that is not negated (write
+`['**', '!docs/**']` for "everything but docs"); a filter of negations only is refused. Braces and extglobs are refused because git pathspecs cannot match
 them the same way; a filter must list each glob instead.
 
 ### The fingerprint
@@ -139,7 +140,10 @@ It fails when `job.check_run_id` is empty.
 - **`reuse-decide` permissions:** `actions: read` (artifacts, runs, jobs) and `contents: read`.
 - **`reuse-record` permissions:** nothing beyond what `actions/upload-artifact` needs.
 - **Checkout:** `actions/checkout` with `persist-credentials: false`, because a fingerprint command runs repository
-  code; the action fails if it finds persisted credentials. Use `fetch-depth: 0`, or enough history, where the base or
+  code; the action fails if it finds persisted credentials.
+- **Trusted code only:** fingerprint commands, and the checkout they read, run in your job like any other step. The
+  action keeps the lookup token out of their environment, but that is not isolation: never use the action on a checkout
+  of untrusted code, such as a fork's pull request under `pull_request_target`. Use `fetch-depth: 0`, or enough history, where the base or
   merge-group diff needs it.
 - **Third-party actions** are pinned by SHA: `dorny/paths-filter` and `actions/upload-artifact`.
 

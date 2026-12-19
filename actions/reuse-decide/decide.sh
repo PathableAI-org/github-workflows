@@ -12,7 +12,8 @@ fail() {
 }
 
 : "${SCHEME:?}" "${ACTION_PATH:?}"
-# Only lookup.sh gets the token: fingerprint commands run repository code and must never see it.
+# Only lookup.sh gets the token in its environment, so fingerprint commands and tools they start do not inherit it.
+# This is hardening, not isolation: fingerprint commands run in the caller's job and must be trusted code.
 lookup_token=${LOOKUP_TOKEN:-}
 unset LOOKUP_TOKEN GH_TOKEN GITHUB_TOKEN
 job_key=${JOB_KEY:-}
@@ -35,6 +36,9 @@ mapfile -t names < <(jq -r 'keys_unsorted[]' "$work/filters.json")
 for f in "${names[@]}"; do
   bad=$(jq -r --arg f "$f" '[.[$f]] | flatten | map(select(type != "string")) | length' "$work/filters.json")
   [ "$bad" = 0 ] || fail "filter '$f' has an entry that is not a glob string; change-type predicates (such as 'added: ...') are not supported"
+  # Under some-with-excludes a filter with only `!` globs never matches a change, so its job would always be skipped.
+  positive=$(jq -r --arg f "$f" '[.[$f]] | flatten | map(select(startswith("!") | not)) | length' "$work/filters.json")
+  [ "$positive" != 0 ] || fail "filter '$f' needs at least one glob that is not negated; list what it includes (for example '**') before any '!' glob"
   while IFS= read -r glob; do
     case $glob in
       *'{'* | *'}'* | *'?('* | *'*('* | *'+('* | *'@('* | *'!('*)
@@ -46,8 +50,9 @@ done
 
 # Fingerprint commands: a map of filter name to command; unknown names are typos.
 echo '{}' >"$work/commands.json"
-if [ -n "${FINGERPRINT_COMMANDS//[[:space:]]/}" ]; then
-  printf '%s\n' "$FINGERPRINT_COMMANDS" | yq -o=json '.' >"$work/commands.json" 2>/dev/null || fail "fingerprint-commands is not valid YAML"
+commands_input=${FINGERPRINT_COMMANDS:-}
+if [ -n "${commands_input//[[:space:]]/}" ]; then
+  printf '%s\n' "$commands_input" | yq -o=json '.' >"$work/commands.json" 2>/dev/null || fail "fingerprint-commands is not valid YAML"
   jq -e 'type == "object" and all(.[]; type == "string")' "$work/commands.json" >/dev/null ||
     fail "fingerprint-commands must be a map of filter name to shell command"
   while IFS= read -r c; do
