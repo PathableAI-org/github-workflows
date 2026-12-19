@@ -70,7 +70,7 @@ jobs:
           SCENARIO: ${{ matrix.scenario }}
         run: |
           printf '%s\n' "$FILTERS" >"$RUNNER_TEMP/filters.yml"
-          echo "fingerprint=$(bash actions/reuse-decide/fingerprint.sh 0 "$JOB_KEY" "$SCENARIO" "$RUNNER_TEMP/filters.yml")" >>"$GITHUB_OUTPUT"
+          echo "fingerprint=$(bash actions/reuse-decide/fingerprint.sh "$(( $(yq '.runs.steps[] | select(.id == "decide") | .env.SCHEME' actions/reuse-decide/action.yml) - 1 ))" "$JOB_KEY" "$SCENARIO" "$RUNNER_TEMP/filters.yml")" >>"$GITHUB_OUTPUT"
       - uses: ./actions/reuse-record
         with:
           job-key: ${{ env.KEY_PREFIX }}-${{ matrix.scenario }}${{ matrix.key-suffix }}
@@ -174,13 +174,14 @@ jobs:
           JOB_KEY: ${{ env.KEY_PREFIX }}-${{ matrix.scenario }}
           FINGERPRINT: ${{ fromJSON(steps.own.outputs.fingerprint)[matrix.scenario] }}
           CHECK_RUN_ID: ${{ steps.skipped.outputs.id }}
-          SCHEME: "1"
-        run: bash actions/reuse-record/record.sh
+        # The record's scheme must be the current one, so only the job's conclusion can make the lookup refuse it.
+        run: SCHEME=$(yq '.runs.steps[] | select(.id == "record") | .env.SCHEME' actions/reuse-record/action.yml) bash actions/reuse-record/record.sh
       - if: matrix.record-skipped-job
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.skipped-record.outputs.name }}
           path: ${{ steps.skipped-record.outputs.path }}
+          overwrite: true
           if-no-files-found: error
       # The scenarios that expect a run must not pass just because no record was ever made.
       - name: Confirm the record exists in this run
@@ -229,9 +230,9 @@ jobs:
           CURRENT: ${{ fromJSON(steps.d.outputs.fingerprint)[matrix.scenario] }}
         run: |
           printf '%s\n' "$FILTERS" >"$RUNNER_TEMP/filters.yml"
-          old=$(bash actions/reuse-decide/fingerprint.sh 0 "$JOB_KEY" "$SCENARIO" "$RUNNER_TEMP/filters.yml")
+          old=$(bash actions/reuse-decide/fingerprint.sh "$(( $(yq '.runs.steps[] | select(.id == "decide") | .env.SCHEME' actions/reuse-decide/action.yml) - 1 ))" "$JOB_KEY" "$SCENARIO" "$RUNNER_TEMP/filters.yml")
           if [ "$old" = "$CURRENT" ]; then
-            echo "::error::scheme 0 and scheme 1 fingerprints are both $old"
+            echo "::error::the older and current scheme fingerprints are both $old"
             exit 1
           fi
-          echo "ok: scheme 0 fingerprint $old differs from scheme 1 fingerprint $CURRENT"
+          echo "ok: older scheme fingerprint $old differs from current scheme fingerprint $CURRENT"
