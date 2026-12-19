@@ -1,7 +1,8 @@
 # Self-test for the reuse-decide and reuse-record actions. Not reusable: it runs on this repository's own pull requests.
 #
-# `seed` jobs record a passing result for the content a scenario edits, `seed-failed` records one and then fails, and
-# `check` jobs make the later commits and assert what reuse-decide says. Job keys include the run id, so records from
+# `seed` jobs record a passing result for the content a scenario edits, and `check` jobs make the later commits and
+# assert what reuse-decide says. The `unfinished` check records inside its own, still running job, so the record points
+# at a job that has not concluded `success`. Job keys include the run id, so records from
 # other runs never match.
 name: Self-test job reuse
 
@@ -75,39 +76,9 @@ jobs:
           job-key: ${{ env.KEY_PREFIX }}-${{ matrix.scenario }}${{ matrix.key-suffix }}
           fingerprint: ${{ matrix.old-scheme && steps.old.outputs.fingerprint || fromJSON(steps.d.outputs.fingerprint)[matrix.scenario] }}
 
-  seed-failed:
-    name: seed failed
-    runs-on: ubuntu-latest
-    # The job must conclude as failed so the record points at a failed job; the workflow stays green.
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Remember the base commit
-        run: echo "REUSE_BASE=$(git rev-parse HEAD)" >>"$GITHUB_ENV"
-      - name: Apply the seed edit
-        run: bash test/job-reuse/scenario.sh failed seed
-      - id: d
-        uses: ./actions/reuse-decide
-        with:
-          job-key: ${{ env.KEY_PREFIX }}-failed
-          filters: '{"failed": ["test/job-reuse/scenarios/failed/subject/**"]}'
-          base: ${{ env.REUSE_BASE }}
-          paths-filter-token: ""
-      - uses: ./actions/reuse-record
-        with:
-          job-key: ${{ env.KEY_PREFIX }}-failed
-          fingerprint: ${{ fromJSON(steps.d.outputs.fingerprint).failed }}
-      - name: Fail after recording
-        run: exit 1
-
   check:
     name: check ${{ matrix.scenario }}
-    needs: [seed, seed-failed]
-    if: always()
+    needs: [seed]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -129,7 +100,8 @@ jobs:
             verdict: run
             seeded: true
             reason: changed
-          - scenario: failed
+          - scenario: unfinished
+            record-in-job: true
             verdict: run
             seeded: true
             reason: changed
@@ -164,6 +136,21 @@ jobs:
         env:
           SCENARIO: ${{ matrix.scenario }}
         run: bash test/job-reuse/scenario.sh "$SCENARIO" check
+      # A record whose job has not concluded `success`: this job records it now and is still running when it decides.
+      - id: own
+        if: matrix.record-in-job
+        uses: ./actions/reuse-decide
+        with:
+          job-key: ${{ env.KEY_PREFIX }}-${{ matrix.scenario }}
+          filters: |-
+            ${{ format('{{"{0}": ["test/job-reuse/scenarios/{0}/subject/**"]}}', matrix.scenario) }}
+          base: ${{ env.REUSE_BASE }}
+          paths-filter-token: ""
+      - if: matrix.record-in-job
+        uses: ./actions/reuse-record
+        with:
+          job-key: ${{ env.KEY_PREFIX }}-${{ matrix.scenario }}
+          fingerprint: ${{ fromJSON(steps.own.outputs.fingerprint)[matrix.scenario] }}
       # The scenarios that expect a run must not pass just because their seed never recorded anything.
       - name: Confirm the seed recorded a pass in this run
         if: matrix.seeded
