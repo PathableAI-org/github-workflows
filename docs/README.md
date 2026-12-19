@@ -9,3 +9,4 @@ When you add a workflow under `.github/workflows/`, add a matching `docs/<workfl
 | Guide | Description |
 |-------|-------------|
 | [speckit-upgrade.md](speckit-upgrade.md) | Reusable Spec Kit project-file upgrade workflow |
+| [reuse-decide.md](reuse-decide.md) | `reuse-decide` and `reuse-record` composite actions: skip a job whose content already passed |

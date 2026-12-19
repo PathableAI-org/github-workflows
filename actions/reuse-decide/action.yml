@@ -1,0 +1,79 @@
+name: Reuse decide
+description: >-
+  Decide, per paths-filter filter, whether a job has to run or can be skipped because the same content already passed
+  in an earlier run of the same workflow. Pair it with reuse-record.
+inputs:
+  job-key:
+    description: Names the job whose result is reused, [A-Za-z0-9._-]+. Records are matched by this key.
+    required: true
+  filters:
+    description: >-
+      dorny/paths-filter filters YAML (inline). Each filter is a list of globs; anchors are allowed. Change-type
+      predicates, braces and extglobs are refused.
+    required: true
+  base:
+    description: Passed through to dorny/paths-filter `base`.
+    required: false
+    default: ""
+  paths-filter-token:
+    description: >-
+      Passed to dorny/paths-filter `token`. An empty string makes it diff with git against `base` on pull_request
+      events.
+    required: false
+    default: ${{ github.token }}
+  token:
+    description: Token for the record lookup API calls (needs read access to Actions).
+    required: false
+    default: ${{ github.token }}
+  fingerprint-commands:
+    description: >-
+      YAML map of filter name to a bash command. The command runs in the workspace with REUSE_FILES (a file listing
+      the selected files) and REUSE_FILTER set; its stdout is hashed instead of the files' git blob listing.
+    required: false
+    default: ""
+  force:
+    description: "'true' makes every filter run with reason `forced`."
+    required: false
+    default: "false"
+outputs:
+  run:
+    description: JSON object, filter name to boolean. Use fromJSON(steps.<id>.outputs.run).<filter>.
+    value: ${{ steps.decide.outputs.run }}
+  reason:
+    description: JSON object, filter name to unchanged, reused, changed or forced.
+    value: ${{ steps.decide.outputs.reason }}
+  reused-run-url:
+    description: JSON object, filter name to the URL of the run whose result is reused, or an empty string.
+    value: ${{ steps.decide.outputs.reused-run-url }}
+  fingerprint:
+    description: JSON object, filter name to its 64-hex fingerprint, or an empty string when none could be computed.
+    value: ${{ steps.decide.outputs.fingerprint }}
+  summary:
+    description: The decision lines appended to the job summary, one per filter.
+    value: ${{ steps.decide.outputs.summary }}
+runs:
+  using: composite
+  steps:
+    - id: pf
+      if: inputs.force != 'true'
+      continue-on-error: true
+      uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+      with:
+        filters: ${{ inputs.filters }}
+        base: ${{ inputs.base }}
+        token: ${{ inputs.paths-filter-token }}
+        # A `!glob` excludes from the filter's other globs, the same selection the fingerprint's git pathspecs make.
+        predicate-quantifier: some-with-excludes
+    - id: decide
+      shell: bash
+      env:
+        JOB_KEY: ${{ inputs.job-key }}
+        FILTERS: ${{ inputs.filters }}
+        FINGERPRINT_COMMANDS: ${{ inputs.fingerprint-commands }}
+        FORCE: ${{ inputs.force }}
+        LOOKUP_TOKEN: ${{ inputs.token }}
+        PF_OUTCOME: ${{ steps.pf.outcome }}
+        PF_CHANGES: ${{ steps.pf.outputs.changes }}
+        ACTION_PATH: ${{ github.action_path }}
+        SCHEME: "1"
+      run: bash "$ACTION_PATH/decide.sh"
