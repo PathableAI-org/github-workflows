@@ -140,11 +140,11 @@ It fails when `job.check_run_id` is empty.
 - **`reuse-decide` permissions:** `actions: read` (artifacts, runs, jobs) and `contents: read`.
 - **`reuse-record` permissions:** nothing beyond what `actions/upload-artifact` needs.
 - **Checkout:** `actions/checkout` with `persist-credentials: false`, because a fingerprint command runs repository
-  code; the action fails if it finds persisted credentials.
+  code; the action fails if it finds persisted credentials. Use `fetch-depth: 0`, or enough history, where the base or
+  merge-group diff needs it.
 - **Trusted code only:** fingerprint commands, and the checkout they read, run in your job like any other step. The
   action keeps the lookup token out of their environment, but that is not isolation: never use the action on a checkout
-  of untrusted code, such as a fork's pull request under `pull_request_target`. Use `fetch-depth: 0`, or enough history, where the base or
-  merge-group diff needs it.
+  of untrusted code, such as a fork's pull request under `pull_request_target`.
 - **Third-party actions** are pinned by SHA: `dorny/paths-filter` and `actions/upload-artifact`.
 
 ## Self-test
