@@ -1,0 +1,217 @@
+# Self-test for the reuse-decide and reuse-record actions. Not reusable: it runs on this repository's own pull requests.
+#
+# `seed` jobs record a passing result for the content a scenario edits, `seed-failed` records one and then fails, and
+# `check` jobs make the later commits and assert what reuse-decide says. Job keys include the run id and attempt, so
+# records from other runs never match.
+name: Self-test job reuse
+
+on:
+  pull_request:
+    paths:
+      - "actions/reuse-*/**"
+      - ".github/workflows/self-test-job-reuse.yml"
+      - "test/job-reuse/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  KEY_PREFIX: st-${{ github.run_id }}-${{ github.run_attempt }}
+
+jobs:
+  seed:
+    name: seed ${{ matrix.scenario }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scenario: touch
+          - scenario: comment
+            commands: '{"comment": "bash test/job-reuse/strip-comments.sh"}'
+          - scenario: edit
+          - scenario: otherkey
+            key-suffix: "-other"
+          - scenario: oldscheme
+            old-scheme: true
+          - scenario: unreadable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Remember the base commit
+        run: echo "REUSE_BASE=$(git rev-parse HEAD)" >>"$GITHUB_ENV"
+      - name: Apply the seed edit
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+        run: bash test/job-reuse/scenario.sh "$SCENARIO" seed
+      - id: d
+        uses: ./actions/reuse-decide
+        with:
+          job-key: ${{ env.KEY_PREFIX }}-${{ matrix.scenario }}${{ matrix.key-suffix }}
+          filters: |-
+            ${{ format('{{"{0}": ["test/job-reuse/scenarios/{0}/subject/**"]}}', matrix.scenario) }}
+          base: ${{ env.REUSE_BASE }}
+          paths-filter-token: ""
+          fingerprint-commands: ${{ matrix.commands }}
+      - id: old
+        if: matrix.old-scheme
+        name: Fingerprint under the older scheme
+        env:
+          JOB_KEY: ${{ env.KEY_PREFIX }}-${{ matrix.scenario }}
+          FILTERS: |-
+            ${{ format('{{"{0}": ["test/job-reuse/scenarios/{0}/subject/**"]}}', matrix.scenario) }}
+          SCENARIO: ${{ matrix.scenario }}
+        run: |
+          printf '%s\n' "$FILTERS" >"$RUNNER_TEMP/filters.yml"
+          echo "fingerprint=$(bash actions/reuse-decide/fingerprint.sh 0 "$JOB_KEY" "$SCENARIO" "$RUNNER_TEMP/filters.yml")" >>"$GITHUB_OUTPUT"
+      - uses: ./actions/reuse-record
+        with:
+          job-key: ${{ env.KEY_PREFIX }}-${{ matrix.scenario }}${{ matrix.key-suffix }}
+          fingerprint: ${{ matrix.old-scheme && steps.old.outputs.fingerprint || fromJSON(steps.d.outputs.fingerprint)[matrix.scenario] }}
+
+  seed-failed:
+    name: seed failed
+    runs-on: ubuntu-latest
+    # The job must conclude as failed so the record points at a failed job; the workflow stays green.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Remember the base commit
+        run: echo "REUSE_BASE=$(git rev-parse HEAD)" >>"$GITHUB_ENV"
+      - name: Apply the seed edit
+        run: bash test/job-reuse/scenario.sh failed seed
+      - id: d
+        uses: ./actions/reuse-decide
+        with:
+          job-key: ${{ env.KEY_PREFIX }}-failed
+          filters: '{"failed": ["test/job-reuse/scenarios/failed/subject/**"]}'
+          base: ${{ env.REUSE_BASE }}
+          paths-filter-token: ""
+      - uses: ./actions/reuse-record
+        with:
+          job-key: ${{ env.KEY_PREFIX }}-failed
+          fingerprint: ${{ fromJSON(steps.d.outputs.fingerprint).failed }}
+      - name: Fail after recording
+        run: exit 1
+
+  check:
+    name: check ${{ matrix.scenario }}
+    needs: [seed, seed-failed]
+    if: always()
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scenario: unchanged
+            verdict: skip
+            reason: unchanged
+          - scenario: touch
+            verdict: skip
+            reason: reused
+            reused: true
+          - scenario: comment
+            verdict: skip
+            reason: reused
+            reused: true
+            commands: '{"comment": "bash test/job-reuse/strip-comments.sh"}'
+          - scenario: edit
+            verdict: run
+            reason: changed
+          - scenario: failed
+            verdict: run
+            seeded: true
+            reason: changed
+          - scenario: otherkey
+            verdict: run
+            seeded: true
+            seed-key-suffix: "-other"
+            reason: changed
+          - scenario: oldscheme
+            verdict: run
+            seeded: true
+            reason: changed
+            old-scheme: true
+          - scenario: unreadable
+            verdict: run
+            seeded: true
+            reason: changed
+            token: not-a-token
+          - scenario: force
+            verdict: run
+            reason: forced
+            force: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Remember the base commit
+        run: echo "REUSE_BASE=$(git rev-parse HEAD)" >>"$GITHUB_ENV"
+      - name: Make the scenario's later commits
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+        run: bash test/job-reuse/scenario.sh "$SCENARIO" check
+      # The scenarios that expect a run must not pass just because their seed never recorded anything.
+      - name: Confirm the seed recorded a pass in this run
+        if: matrix.seeded
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREFIX: reuse-${{ env.KEY_PREFIX }}-${{ matrix.scenario }}${{ matrix.seed-key-suffix }}-
+        run: |
+          names=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --jq '.artifacts[].name')
+          if ! grep -q "^${PREFIX}[0-9a-f]\{64\}\$" <<<"$names"; then
+            echo "::error::no seed record named ${PREFIX}<fingerprint> in this run; artifacts: $names"
+            exit 1
+          fi
+          echo "ok: seed record $(grep "^${PREFIX}" <<<"$names") exists"
+      - id: d
+        uses: ./actions/reuse-decide
+        with:
+          job-key: ${{ env.KEY_PREFIX }}-${{ matrix.scenario }}
+          filters: |-
+            ${{ format('{{"{0}": ["test/job-reuse/scenarios/{0}/subject/**"]}}', matrix.scenario) }}
+          base: ${{ env.REUSE_BASE }}
+          paths-filter-token: ""
+          token: ${{ matrix.token || github.token }}
+          fingerprint-commands: ${{ matrix.commands }}
+          force: ${{ matrix.force || false }}
+      - name: Assert the decision and its summary line
+        env:
+          RESULT_RUN: ${{ steps.d.outputs.run }}
+          RESULT_REASON: ${{ steps.d.outputs.reason }}
+          RESULT_URL: ${{ steps.d.outputs.reused-run-url }}
+          RESULT_FINGERPRINT: ${{ steps.d.outputs.fingerprint }}
+          SUMMARY: ${{ steps.d.outputs.summary }}
+          JOB_KEY: ${{ env.KEY_PREFIX }}-${{ matrix.scenario }}
+          SCENARIO: ${{ matrix.scenario }}
+          VERDICT: ${{ matrix.verdict }}
+          REASON: ${{ matrix.reason }}
+          EXPECTED_URL: ${{ matrix.reused && format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, github.run_id) || '' }}
+        run: bash test/job-reuse/assert.sh "$JOB_KEY" "$SCENARIO" "$VERDICT" "$REASON" "$EXPECTED_URL"
+      - name: Assert the older scheme fingerprint differs from the current one
+        if: matrix.old-scheme
+        env:
+          JOB_KEY: ${{ env.KEY_PREFIX }}-${{ matrix.scenario }}
+          FILTERS: |-
+            ${{ format('{{"{0}": ["test/job-reuse/scenarios/{0}/subject/**"]}}', matrix.scenario) }}
+          SCENARIO: ${{ matrix.scenario }}
+          CURRENT: ${{ fromJSON(steps.d.outputs.fingerprint)[matrix.scenario] }}
+        run: |
+          printf '%s\n' "$FILTERS" >"$RUNNER_TEMP/filters.yml"
+          old=$(bash actions/reuse-decide/fingerprint.sh 0 "$JOB_KEY" "$SCENARIO" "$RUNNER_TEMP/filters.yml")
+          if [ "$old" = "$CURRENT" ]; then
+            echo "::error::scheme 0 and scheme 1 fingerprints are both $old"
+            exit 1
+          fi
+          echo "ok: scheme 0 fingerprint $old differs from scheme 1 fingerprint $CURRENT"

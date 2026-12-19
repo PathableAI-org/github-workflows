@@ -8,9 +8,10 @@ This is callable platform automation—not the org special [`.github`](https://d
 
 | Path | Purpose |
 |------|---------|
-| [`.github/workflows/`](.github/workflows/) | Reusable workflows only (`on: workflow_call`) |
+| [`.github/workflows/`](.github/workflows/) | Reusable workflows (`on: workflow_call`); the one exception is [`self-test-job-reuse.yml`](.github/workflows/self-test-job-reuse.yml), which tests the job-reuse actions on this repository's pull requests |
 | [`actions/<name>/`](actions/) | Composite actions (`action.yml`) when step sequences are shared |
-| [`docs/`](docs/) | Short usage docs per workflow |
+| [`docs/`](docs/) | Short usage docs per workflow and action |
+| [`test/`](test/) | Fixtures and helpers for the self-test workflow |
 
 Do **not** put product-repo schedule/dispatch wrappers here as the primary artifact. Those stay in consuming repos (or later in org `.github/workflow-templates/`).
 
@@ -46,7 +47,8 @@ jobs:
 
 | Action | Description | Docs |
 |--------|-------------|------|
-| — | None yet | — |
+| [`reuse-decide`](actions/reuse-decide/action.yml) | Decide per paths-filter filter whether a job must run or can reuse an earlier pass | [docs/reuse-decide.md](docs/reuse-decide.md) |
+| [`reuse-record`](actions/reuse-record/action.yml) | Record that a job passed, for `reuse-decide` to find | [docs/reuse-decide.md](docs/reuse-decide.md) |
 
 ## License
 
