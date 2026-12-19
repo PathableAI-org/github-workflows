@@ -174,6 +174,7 @@ jobs:
         name: Write a record naming the skipped job
         env:
           JOB_KEY: ${{ env.KEY_PREFIX }}-${{ matrix.scenario }}
+          # `|| '{}'`: GitHub evaluates a skipped step's env, and fromJSON('') would break the template.
           FINGERPRINT: ${{ fromJSON(steps.own.outputs.fingerprint || '{}')[matrix.scenario] }}
           CHECK_RUN_ID: ${{ steps.skipped.outputs.id }}
         # The record's scheme must be the current one, so only the job's conclusion can make the lookup refuse it.
@@ -232,6 +233,7 @@ jobs:
           FILTERS: |-
             ${{ format('{{"{0}": ["test/job-reuse/scenarios/{0}/subject/**"]}}', matrix.scenario) }}
           SCENARIO: ${{ matrix.scenario }}
+          # `|| '{}'`: GitHub evaluates a skipped step's env, and fromJSON('') would break the template.
           CURRENT: ${{ fromJSON(steps.d.outputs.fingerprint || '{}')[matrix.scenario] }}
         run: |
           printf '%s\n' "$FILTERS" >"$RUNNER_TEMP/filters.yml"
