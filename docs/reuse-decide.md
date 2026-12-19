@@ -152,5 +152,5 @@ It fails when `job.check_run_id` is empty.
 [`self-test-job-reuse.yml`](../.github/workflows/self-test-job-reuse.yml) runs on pull requests that touch these
 actions. It seeds records, makes later commits with [`test/job-reuse/scenario.sh`](../test/job-reuse/scenario.sh) and
 asserts the outputs and the summary line for: unchanged, identical-content touch, comment-only edit under a fingerprint
-command, real edit, a record from a job that has not concluded `success` (made inside the still-running check job,
-so no check is left red), other job key, older scheme version, unreadable API and `force`.
+command, real edit, a record naming a job that completed without succeeding (a skipped job, so no check is left
+red), other job key, older scheme version, unreadable API and `force`.

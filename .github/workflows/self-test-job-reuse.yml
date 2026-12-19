@@ -1,8 +1,8 @@
 # Self-test for the reuse-decide and reuse-record actions. Not reusable: it runs on this repository's own pull requests.
 #
 # `seed` jobs record a passing result for the content a scenario edits, and `check` jobs make the later commits and
-# assert what reuse-decide says. The `unfinished` check records inside its own, still running job, so the record points
-# at a job that has not concluded `success`. Job keys include the run id, so records from
+# assert what reuse-decide says. The `unsuccessful` check writes a record that points at the `never runs` job, which
+# completes as `skipped`: a finished job that did not succeed, without leaving a red check. Job keys include the run id, so records from
 # other runs never match.
 name: Self-test job reuse
 
@@ -76,9 +76,20 @@ jobs:
           job-key: ${{ env.KEY_PREFIX }}-${{ matrix.scenario }}${{ matrix.key-suffix }}
           fingerprint: ${{ matrix.old-scheme && steps.old.outputs.fingerprint || fromJSON(steps.d.outputs.fingerprint)[matrix.scenario] }}
 
+  never-runs:
+    name: never runs
+    # Skipped on purpose: this workflow has no `schedule` trigger, so the job always completes as `skipped`, and the
+    # `unsuccessful` scenario records it.
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo never
+
   check:
     name: check ${{ matrix.scenario }}
-    needs: [seed]
+    needs: [seed, never-runs]
+    # Run although `never runs` is skipped; a seed failure still fails the workflow.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -100,8 +111,8 @@ jobs:
             verdict: run
             seeded: true
             reason: changed
-          - scenario: unfinished
-            record-in-job: true
+          - scenario: unsuccessful
+            record-skipped-job: true
             verdict: run
             seeded: true
             reason: changed
@@ -136,9 +147,19 @@ jobs:
         env:
           SCENARIO: ${{ matrix.scenario }}
         run: bash test/job-reuse/scenario.sh "$SCENARIO" check
-      # A record whose job has not concluded `success`: this job records it now and is still running when it decides.
+      # A record that points at a job that completed without succeeding: the skipped `never runs` job of this run.
+      - id: skipped
+        if: matrix.record-skipped-job
+        name: Find the skipped job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name == "never runs" and .status == "completed" and .conclusion == "skipped") | .id')
+          [[ $id =~ ^[0-9]+$ ]] || { echo "::error::no completed, skipped 'never runs' job found"; exit 1; }
+          echo "id=$id" >>"$GITHUB_OUTPUT"
       - id: own
-        if: matrix.record-in-job
+        if: matrix.record-skipped-job
         uses: ./actions/reuse-decide
         with:
           job-key: ${{ env.KEY_PREFIX }}-${{ matrix.scenario }}
@@ -146,13 +167,23 @@ jobs:
             ${{ format('{{"{0}": ["test/job-reuse/scenarios/{0}/subject/**"]}}', matrix.scenario) }}
           base: ${{ env.REUSE_BASE }}
           paths-filter-token: ""
-      - if: matrix.record-in-job
-        uses: ./actions/reuse-record
+      - id: skipped-record
+        if: matrix.record-skipped-job
+        name: Write a record naming the skipped job
+        env:
+          JOB_KEY: ${{ env.KEY_PREFIX }}-${{ matrix.scenario }}
+          FINGERPRINT: ${{ fromJSON(steps.own.outputs.fingerprint)[matrix.scenario] }}
+          CHECK_RUN_ID: ${{ steps.skipped.outputs.id }}
+          SCHEME: "1"
+        run: bash actions/reuse-record/record.sh
+      - if: matrix.record-skipped-job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          job-key: ${{ env.KEY_PREFIX }}-${{ matrix.scenario }}
-          fingerprint: ${{ fromJSON(steps.own.outputs.fingerprint)[matrix.scenario] }}
-      # The scenarios that expect a run must not pass just because their seed never recorded anything.
-      - name: Confirm the seed recorded a pass in this run
+          name: ${{ steps.skipped-record.outputs.name }}
+          path: ${{ steps.skipped-record.outputs.path }}
+          if-no-files-found: error
+      # The scenarios that expect a run must not pass just because no record was ever made.
+      - name: Confirm the record exists in this run
         if: matrix.seeded
         env:
           GH_TOKEN: ${{ github.token }}
@@ -160,10 +191,10 @@ jobs:
         run: |
           names=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --jq '.artifacts[].name')
           if ! grep -q "^${PREFIX}[0-9a-f]\{64\}\$" <<<"$names"; then
-            echo "::error::no seed record named ${PREFIX}<fingerprint> in this run; artifacts: $names"
+            echo "::error::no record named ${PREFIX}<fingerprint> in this run; artifacts: $names"
             exit 1
           fi
-          echo "ok: seed record $(grep "^${PREFIX}" <<<"$names") exists"
+          echo "ok: record $(grep "^${PREFIX}" <<<"$names") exists"
       - id: d
         uses: ./actions/reuse-decide
         with:
