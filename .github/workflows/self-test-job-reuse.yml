@@ -237,8 +237,8 @@ jobs:
           CURRENT: ${{ fromJSON(steps.d.outputs.fingerprint || '{}')[matrix.scenario] }}
         run: |
           printf '%s\n' "$FILTERS" >"$RUNNER_TEMP/filters.yml"
-          current=$(bash test/job-reuse/scheme.sh decide)
-          old=$(bash actions/reuse-decide/fingerprint.sh "$((current - 1))" "$JOB_KEY" "$SCENARIO" "$RUNNER_TEMP/filters.yml")
+          scheme=$(bash test/job-reuse/scheme.sh decide)
+          old=$(bash actions/reuse-decide/fingerprint.sh "$((scheme - 1))" "$JOB_KEY" "$SCENARIO" "$RUNNER_TEMP/filters.yml")
           if [ "$old" = "$CURRENT" ]; then
             echo "::error::the older and current scheme fingerprints are both $old"
             exit 1
