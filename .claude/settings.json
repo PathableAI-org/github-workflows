@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "extraKnownMarketplaces": {
+    "pathable": {
+      "source": {
+        "source": "github",
+        "repo": "PathableAI-org/agent-plugins",
+        "ref": "60f8e1b9c0633bdec0cee684eb7e74edc58be58f"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "pathable-engineering@pathable": true,
+    "pathable-context@pathable": true
+  },
+  "permissions": {
+    "allow": [
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git show *)",
+      "Bash(git blame *)",
+      "Bash(git ls-files *)",
+      "Bash(git rev-parse *)",
+      "Bash(git merge-base *)",
+      "Bash(git worktree list *)",
+      "Bash(bash scripts/check.sh)",
+      "Bash(bash scripts/check.sh *)",
+      "Bash(gh api repos/PathableAI-org/github-workflows/issues/*)",
+      "Bash(gh api repos/PathableAI-org/github-workflows/actions/runs/*)",
+      "Bash(gh api *pulls/*/ccr/ready_for_review*)",
+      "Bash(gh api *pulls/*/ccr/convert_to_draft*)"
+    ],
+    "ask": [
+      "Bash(gh pr merge *)",
+      "Bash(gh api *pulls/*/merge)",
+      "Bash(gh api *pulls/*/merge *)",
+      "Bash(git push --delete *)",
+      "Bash(git push * --delete *)",
+      "Bash(git push -d *)",
+      "Bash(git push * -d *)",
+      "Bash(git push * :*)",
+      "Bash(git push * --tags*)",
+      "Bash(git push * refs/tags/*)",
+      "Bash(git tag *)",
+      "Edit(/.claude/settings.json)",
+      "Edit(/scripts/check.sh)",
+      "Edit(/CODEOWNERS)"
+    ],
+    "deny": [
+      "Bash(git push --force *)",
+      "Bash(git push * --force)",
+      "Bash(git push * --force *)",
+      "Bash(git push -f *)",
+      "Bash(git push * -f)",
+      "Bash(git push * -f *)",
+      "Bash(git push * +*)",
+      "Bash(git push --mirror *)",
+      "Bash(git push * --mirror *)",
+      "Bash(git reset --hard *)",
+      "Bash(git reset * --hard)",
+      "Bash(git reset * --hard *)",
+      "Bash(gh repo delete *)",
+      "Bash(gh api *auto_merge*)",
+      "Bash(curl *auto_merge*)",
+      "Bash(gh api *enablePullRequestAutoMerge*)",
+      "mcp__github__enable_pr_auto_merge",
+      "Bash(env)",
+      "Bash(printenv *)",
+      "Bash(set)",
+      "Bash(export)",
+      "Bash(export -p)",
+      "Read(//proc/*/environ)",
+      "Read(**/*.pem)",
+      "Read(**/*.key)",
+      "Read(.env)",
+      "Read(.env.*)"
+    ]
+  }
+}

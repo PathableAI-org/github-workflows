@@ -1,0 +1,52 @@
+# Orchestration profile for the shared `orchestrate` skill in the pathable-engineering plugin, whose
+# skills/orchestrate/profile.md defines every key. The lead's rules for this repository are in .agents/orchestrate.md,
+# workflow and action rules in .agents/actions-rules.md, and each core role's additions under .agents/roles/.
+
+intake:
+  input: issue
+  guide: .agents/orchestrate.md#intake
+
+checks:
+  runner: lead
+  command: bash scripts/check.sh --base {base}
+  red-on-base: .agents/orchestrate.md#red-on-base
+
+select:
+  table:
+    # A change a calling repository runs gets a verifier.
+    - paths:
+        - "actions/**"
+        - ".github/workflows/**"
+      roles: [verifier]
+
+roles:
+  implementer:
+    addendum: .agents/roles/implementer.md
+  code-reviewer:
+    addendum: .agents/roles/code-reviewer.md
+  scope-reviewer:
+    addendum: .agents/roles/scope-reviewer.md
+  verifier:
+    addendum: .agents/roles/verifier.md
+
+merge: person
+merge-route: direct
+
+size-limit: one reviewable pull request, normally one workflow or action with its self-test and docs; propose a split when it changes more than one unrelated workflow or action or passes about 20 changed files
+
+stop-points:
+  - Every stop point in .agents/orchestrate.md#stop-points
+
+evidence-extras:
+  - The release the merge needs (.agents/git-workflow.md#releases), and the calling repositories the change affects (.agents/orchestrate.md#callers)
+
+parallel:
+  audit-checks: [bash scripts/check.sh]
+
+wrap-up: .agents/orchestrate.md#after-the-merge
+
+docs:
+  git-workflow: .agents/git-workflow.md
+  pr-template: .agents/git-workflow.md#pull-request-body
+  verification-harness: .agents/verification-harness.md
+  evidence-channels: .agents/verification-harness.md#evidence-channels
